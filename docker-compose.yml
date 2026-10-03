@@ -1,0 +1,80 @@
+# ============================================================
+# KALASETU - DEVELOPMENT DOCKER COMPOSE
+# ============================================================
+
+services:
+
+  # ==========================================================
+  # POSTGRESQL DATABASE
+  # ==========================================================
+
+  postgres:
+    image: postgres:16
+
+    container_name: kalasetu_postgres
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: kalasetu
+      POSTGRES_PASSWORD: kalasetu_password
+      POSTGRES_DB: kalasetu_db
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kalasetu -d kalasetu_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+
+  # ==========================================================
+  # FASTAPI BACKEND
+  # ==========================================================
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: kalasetu_backend
+
+    restart: unless-stopped
+
+    ports:
+      - "8000:8000"
+
+    environment:
+      # Explicit override — always Postgres in Docker, regardless of
+      # whatever DATABASE_URL (if any) is set in Backend/.env below.
+      DATABASE_URL: postgresql+psycopg://kalasetu:kalasetu_password@postgres:5432/kalasetu_db
+
+    # GEMINI_API_KEY, GOOGLE_CLOUD_VISION_API_KEY, BHASHINI_USER_ID,
+    # BHASHINI_API_KEY, BHASHINI_INFERENCE_API_KEY (and any
+    # BHASHINI_*_SERVICE_ID overrides) are loaded directly from
+    # Backend/.env — the SAME file/location Backend/.env.example already
+    # documents and that local (non-Docker) runs already use via
+    # `load_dotenv()`. `required: false` means a missing Backend/.env
+    # (e.g. a fresh clone) does not break `docker compose up` — every
+    # service's existing graceful offline-fallback behavior still applies.
+    # BHASHINI_PIPELINE_ID is intentionally not read/used anywhere.
+    env_file:
+      - path: Backend/.env
+        required: false
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+
+# ============================================================
+# VOLUMES
+# ============================================================
+
+volumes:
+  postgres_data:
