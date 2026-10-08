@@ -6,6 +6,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:artisanx/config/demo_config.dart';
 import 'package:artisanx/l10n/artisan_language.dart';
 import 'package:artisanx/l10n/auth_strings.dart';
 import 'package:artisanx/main.dart';
@@ -460,6 +461,9 @@ void main() {
 
     Future<void> login(WidgetTester tester, {required bool asCustomer}) async {
       if (asCustomer) await _tap(tester, find.text('ग्राहक'));
+      // The phone and OTP fields start empty: type them as a user would.
+      await tester.enterText(find.byType(TextField).at(0), '98765 43210');
+      await tester.enterText(find.byType(TextField).at(1), '123456');
       await _tap(tester, find.text('सुरक्षित रूप से जारी रखें'));
       await tester.pump(const Duration(seconds: 1)); // route transition
     }
@@ -494,6 +498,9 @@ void main() {
 
     testWidgets('Hindi auth messages; the ID camera icon opens the camera directly', (tester) async {
       final backend = _Backend();
+      // The demo number normally comes from demo_config.json; a placeholder here.
+      DemoConfig.aadhaarPhoneOverride = '9000000001';
+      addTearDown(() => DemoConfig.aadhaarPhoneOverride = null);
       // The device camera: records the request; the user backs out (no photo).
       const picker = MethodChannel('plugins.flutter.io/image_picker');
       final pickerCalls = <MethodCall>[];

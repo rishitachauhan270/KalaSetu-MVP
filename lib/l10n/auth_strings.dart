@@ -97,6 +97,9 @@ abstract class AuthStrings {
   String documentSourceCamera(String documentId);
   String documentSourceFiles(String documentId);
   String documentCaptureFailed(String error);
+
+  // Aadhaar demo scan (login camera icon)
+  String get aadhaarScanning;
 }
 
 class _AuthStringsEn extends AuthStrings {
@@ -216,6 +219,9 @@ class _AuthStringsEn extends AuthStrings {
   String documentSourceFiles(String documentId) => 'Artisan Pehchan Card ($documentId)';
   @override
   String documentCaptureFailed(String error) => 'Camera capture failed: $error';
+
+  @override
+  String get aadhaarScanning => 'Scanning Aadhaar...';
 }
 
 class _AuthStringsHi extends AuthStrings {
@@ -333,4 +339,7 @@ class _AuthStringsHi extends AuthStrings {
   String documentSourceFiles(String documentId) => 'कारीगर पहचान कार्ड ($documentId)';
   @override
   String documentCaptureFailed(String error) => 'कैमरे से स्कैन नहीं हो सका: $error';
+
+  @override
+  String get aadhaarScanning => 'आधार स्कैन हो रहा है...';
 }

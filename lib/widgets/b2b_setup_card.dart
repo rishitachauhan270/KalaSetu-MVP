@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/artisan_narration.dart';
 import '../models/b2b_voice_turn_model.dart';
 import '../theme/app_theme.dart';
 import 'accessible_speaker_button.dart';
 import 'active_voice_ripple.dart';
+import 'narration_highlight.dart';
 
 /// Where the artisan is in the B2B / bulk-selling voice setup.
 enum B2BSetupPhase { offer, collecting, preview, confirmed }
@@ -140,15 +142,18 @@ class B2BSetupCard extends StatelessWidget {
           style: TextStyle(fontSize: 12, color: AppTheme.textMuted, height: 1.4),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: ElevatedButton.icon(
-            onPressed: micEnabled ? onEnable : null,
-            style: _primaryStyle(AppTheme.mustardGold),
-            icon: const Icon(Icons.storefront, size: 20),
-            label: const Text('हाँ, थोक में बेचें',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        NarrationHighlightTarget(
+          id: NarrationTargets.b2bYes,
+          child: SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: micEnabled ? onEnable : null,
+              style: _primaryStyle(AppTheme.mustardGold),
+              icon: const Icon(Icons.storefront, size: 20),
+              label: const Text('हाँ, थोक में बेचें',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            ),
           ),
         ),
       ],

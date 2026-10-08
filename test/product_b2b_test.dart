@@ -108,12 +108,95 @@ void main() {
       expect(find.textContaining('Stock'), findsNothing); // never labelled as retail stock
     });
 
-    testWidgets('is read-only: no buttons or bulk-order action', (tester) async {
+    testWidgets('the "coming soon" note is replaced by the Bulk Order button', (tester) async {
       await pump(tester, ProductB2BInfo.fromJson(_activeB2b)!);
-      expect(find.byType(ElevatedButton), findsNothing);
-      expect(find.byType(TextButton), findsNothing);
-      expect(find.byType(OutlinedButton), findsNothing);
-      expect(find.byType(InkWell), findsNothing);
+      expect(find.textContaining('coming soon'), findsNothing);
+      expect(find.text('Bulk Order / थोक में ऑर्डर करें'), findsOneWidget);
+      expect(find.byKey(const Key('bulk-order-button')), findsOneWidget);
+    });
+
+    group('Bulk Order panel (UI only)', () {
+      Future<void> open(WidgetTester tester, ProductB2BInfo info) async {
+        await pump(tester, info);
+        await tester.tap(find.byKey(const Key('bulk-order-button')));
+        await tester.pumpAndSettle();
+      }
+
+      String total(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('bulk-total'))).data!;
+      Future<void> enter(WidgetTester tester, String qty) async {
+        await tester.enterText(find.byKey(const Key('bulk-quantity')), qty);
+        await tester.pump();
+      }
+
+      testWidgets('shows the product\'s own minimum, bulk price and estimate', (tester) async {
+        // Product values, not the screenshot's: min 25, ₹250, 200 available.
+        await open(tester, ProductB2BInfo.fromJson(_activeB2b)!);
+        final sheet = find.byType(BottomSheet);
+        expect(find.descendant(of: sheet, matching: find.text('₹250 / piece')), findsOneWidget);
+        expect(find.descendant(of: sheet, matching: find.text('25 pieces')), findsOneWidget);
+        // Starts at the minimum: 25 × ₹250.
+        expect(tester.widget<TextField>(find.byKey(const Key('bulk-quantity'))).controller!.text, '25');
+        expect(total(tester), '₹6250');
+
+        await enter(tester, '40');
+        expect(total(tester), '₹10000'); // 40 × 250
+        expect(find.text('40 × ₹250'), findsOneWidget);
+        expect(find.byKey(const Key('bulk-quantity-error')), findsNothing);
+
+        // +/- step by one piece.
+        await tester.tap(find.byTooltip('More pieces'));
+        await tester.pump();
+        expect(total(tester), '₹10250'); // 41 × 250
+      });
+
+      testWidgets('below the minimum: a clear message, no total', (tester) async {
+        await open(tester, ProductB2BInfo.fromJson(_activeB2b)!);
+        await enter(tester, '10');
+        expect(find.textContaining('Minimum bulk order is 25 pieces'), findsOneWidget);
+        expect(total(tester), '—');
+        await tester.tap(find.byTooltip('Fewer pieces'));
+        await tester.pump();
+        expect(find.byKey(const Key('bulk-quantity-error')), findsOneWidget);
+      });
+
+      testWidgets('more than the available bulk quantity: a clear message, no total', (tester) async {
+        await open(tester, ProductB2BInfo.fromJson(_activeB2b)!);
+        await enter(tester, '201');
+        expect(find.textContaining('Only 200 pieces available for bulk'), findsOneWidget);
+        expect(total(tester), '—');
+        await enter(tester, '200');
+        expect(find.byKey(const Key('bulk-quantity-error')), findsNothing);
+        expect(total(tester), '₹50000');
+      });
+
+      testWidgets('no available quantity known: only the minimum applies', (tester) async {
+        await open(tester, const ProductB2BInfo(minOrderQty: 10, bulkPrice: 99.5));
+        await enter(tester, '5000');
+        expect(find.byKey(const Key('bulk-quantity-error')), findsNothing);
+        expect(total(tester), '₹497500');
+      });
+
+      testWidgets('Cancel returns to the product; nothing is ordered or confirmed', (tester) async {
+        await open(tester, ProductB2BInfo.fromJson(_activeB2b)!);
+        // No order action of any kind in the panel: only Cancel.
+        final sheet = find.byType(BottomSheet);
+        expect(find.descendant(of: sheet, matching: find.byType(ElevatedButton)), findsNothing);
+        expect(find.descendant(of: sheet, matching: find.textContaining('Place')), findsNothing);
+        expect(find.descendant(of: sheet, matching: find.textContaining('confirm')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('bulk-cancel')));
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.text('Bulk / Wholesale Available'), findsOneWidget);
+        expect(find.textContaining('submitted'), findsNothing);
+      });
+
+      testWidgets('fits a narrow phone without overflow', (tester) async {
+        await pump(tester, ProductB2BInfo.fromJson(_activeB2b)!, width: 320);
+        await tester.tap(find.byKey(const Key('bulk-order-button')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
     });
 
     testWidgets('optional rows hidden when absent', (tester) async {

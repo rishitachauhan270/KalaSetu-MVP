@@ -145,7 +145,9 @@ void main() {
       expect(find.text('15 pieces'), findsOneWidget);
       expect(find.text('15 days'), findsOneWidget);
       expect(find.text('200 pieces'), findsOneWidget);
-      expect(find.textContaining('coming soon'), findsOneWidget);
+      // The "coming soon" note became the Bulk Order button.
+      expect(find.textContaining('coming soon'), findsNothing);
+      expect(find.text('Bulk Order / थोक में ऑर्डर करें'), findsOneWidget);
       // Retail price/stock are untouched.
       expect(_stored(appState).price, 1180);
       expect(_stored(appState).stock, 10);

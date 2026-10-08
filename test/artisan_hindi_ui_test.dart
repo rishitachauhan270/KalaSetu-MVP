@@ -178,11 +178,14 @@ void main() {
         await appState.setArtisanLanguage(ArtisanLanguage.hi);
         await tester.pump();
         expect(find.text('मेरी कार्यशाला'), findsOneWidget);
-        expect(find.text('आपकी कला बढ़ रही है!!'), findsOneWidget);
-        expect(find.text('नमस्ते, कारीगर'), findsOneWidget);
-        for (final label in ['कुल उत्पाद', 'कमाई', 'नया उत्पाद जोड़ें', 'हाल के ऑर्डर', 'सभी देखें']) {
+        // The greeting and headline were removed from मेरी कार्यशाला.
+        expect(find.text('आपकी कला बढ़ रही है!!'), findsNothing);
+        expect(find.text('नमस्ते, कारीगर'), findsNothing);
+        for (final label in ['कुल उत्पाद', 'कमाई', 'नया उत्पाद जोड़ें', 'सभी देखें']) {
           expect(find.text(label), findsOneWidget, reason: label);
         }
+        // Collapsed bar + the rolled-up section header.
+        expect(find.text('हाल के ऑर्डर'), findsWidgets);
         for (final label in ['डैशबोर्ड', 'उत्पाद', 'जोड़ें', 'प्रोफ़ाइल']) {
           expect(find.text(label), findsOneWidget, reason: label); // bottom navigation
         }
@@ -191,7 +194,8 @@ void main() {
         expect(find.text('कलासाथी AI'), findsOneWidget); // floating button
         // Order data stays as the backend sent it.
         expect(find.text('Blue Clay Bowl'), findsOneWidget);
-        expect(find.text('#AX2001 • ₹650'), findsOneWidget);
+        // The order code / total line is no longer shown on order cards.
+        expect(find.text('#AX2001 • ₹650'), findsNothing);
         expect(find.text('My Workshop'), findsNothing);
 
         await appState.setArtisanLanguage(ArtisanLanguage.en);

@@ -9,6 +9,7 @@ import 'package:artisanx/models/order_model.dart';
 import 'package:artisanx/providers/app_state.dart';
 import 'package:artisanx/screens/artisan/artisan_dashboard_screen.dart';
 import 'package:artisanx/screens/customer/customer_home_screen.dart';
+import 'package:artisanx/widgets/narration_roll_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -72,6 +73,15 @@ Future<void> _pumpDashboard(
   }, () => client);
 }
 
+/// "हाल के ऑर्डर" starts as a collapsed bar: a tap rolls it open.
+Future<void> _openRecentOrders(WidgetTester tester, String title) async {
+  final bar = find.widgetWithText(RollPanelBar, title);
+  await tester.ensureVisible(bar);
+  await tester.tap(bar);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
 Future<void> _drainTimers(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(seconds: 31));
@@ -97,8 +107,9 @@ void main() {
   group('artisan dashboard, Hindi', () {
     testWidgets('shows the real orders instead of the empty state', (tester) async {
       await _pumpDashboard(tester);
+      await _openRecentOrders(tester, 'हाल के ऑर्डर');
 
-      expect(find.text('हाल के ऑर्डर'), findsOneWidget);
+      expect(find.text('हाल के ऑर्डर'), findsWidgets); // bar + open header
       expect(find.text('कोई ऑर्डर नहीं मिला।'), findsNothing);
 
       // Existing product names, exactly as stored.
@@ -106,12 +117,13 @@ void main() {
       expect(find.text('Indigo Glaze Serving Bowl'), findsOneWidget);
       expect(find.text('Moonj Storage Basket'), findsOneWidget);
 
-      // Buyer + quantity, and the backend total (with the order code).
+      // Buyer + quantity; the order code / total line is no longer shown.
       expect(find.text('ग्राहक: Asha Devi • मात्रा: 3'), findsOneWidget);
       expect(find.text('ग्राहक: Meera Shah • मात्रा: 1'), findsNWidgets(2));
-      expect(find.text('#AX1044 • ₹3540'), findsOneWidget);
-      expect(find.text('#AX1043 • ₹1499'), findsOneWidget);
-      expect(find.text('#AX1042 • ₹1290'), findsOneWidget);
+      expect(find.textContaining('#AX104'), findsNothing);
+      expect(find.textContaining('₹3540'), findsNothing);
+      expect(find.textContaining('₹1499'), findsNothing);
+      expect(find.textContaining('₹1290'), findsNothing);
 
       // Status, in Hindi.
       expect(find.text('स्थिति'), findsNWidgets(3));
@@ -143,7 +155,8 @@ void main() {
 
   testWidgets('artisan dashboard in English uses the English labels', (tester) async {
     await _pumpDashboard(tester, language: ArtisanLanguage.en);
-    expect(find.text('Recent orders'), findsOneWidget);
+    await _openRecentOrders(tester, 'Recent orders');
+    expect(find.text('Recent orders'), findsWidgets); // bar + open header
     expect(find.text('Customer: Meera Shah • Qty: 1'), findsNWidgets(2));
     expect(find.text('Status'), findsNWidgets(3));
     expect(find.text('Processing'), findsNWidgets(2));

@@ -9,7 +9,10 @@ import 'package:artisanx/l10n/artisan_narration.dart';
 import 'package:artisanx/l10n/artisan_strings.dart';
 import 'package:artisanx/providers/app_state.dart';
 import 'package:artisanx/screens/artisan/ai_product_upload_screen.dart';
+import 'package:artisanx/screens/artisan/publish_success_screen.dart';
+import 'package:artisanx/theme/app_theme.dart';
 import 'package:artisanx/services/api_service.dart';
+import 'package:artisanx/widgets/narration_highlight.dart';
 import 'package:artisanx/widgets/narration_speaker_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -93,9 +96,28 @@ class _FakeBackend {
   final List<String> allRequests = [];
   int uploadedBytes = 0;
 
+  /// POST /products/ (product creation): null = unavailable (503, as
+  /// before), true = created, false = server error.
+  bool? createSucceeds;
+
   MockClient get client => MockClient((request) async {
         final path = request.url.path;
         allRequests.add('${request.method} $path');
+        if (request.method == 'POST' && path.endsWith('/products/') && createSucceeds != null) {
+          if (!createSucceeds!) return http.Response('server error', 500);
+          return _json({
+            'id': 77,
+            'name': 'Blue clay bowl',
+            'description': 'Handmade blue clay bowl.',
+            'price': '1100.00',
+            'category': 'Pottery',
+            'stock': 15,
+            'seller_id': 1,
+            'seller_name': 'Rishita',
+            'image_url': uploadedPhotoPath,
+            'made_in': 'Rajasthan',
+          });
+        }
         if (path.endsWith('/media/upload')) {
           uploadedBytes = request.bodyBytes.length;
           return _json({'url': uploadedPhotoPath});
@@ -163,7 +185,14 @@ TextField _fieldWithHint(WidgetTester tester, String hint) => tester.widget<Text
       find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == hint),
     );
 
-String _title(WidgetTester t) => _fieldWithHint(t, 'e.g. Indigo Glaze Serving Bowl').controller!.text;
+/// The product-name field (it has no hint text): the one the narration
+/// highlights as the title.
+TextField _titleField(WidgetTester tester) => tester.widget<TextField>(find.descendant(
+      of: find.byWidgetPredicate((w) => w is NarrationHighlightTarget && w.id == NarrationTargets.title),
+      matching: find.byType(TextField),
+    ));
+
+String _title(WidgetTester t) => _titleField(t).controller!.text;
 String _description(WidgetTester t) => _fieldWithHint(t, 'Enter craft description...').controller!.text;
 String _materials(WidgetTester t) => _fieldWithHint(t, 'e.g. Terracotta Clay & Indigo Glaze').controller!.text;
 
@@ -711,10 +740,11 @@ void main() {
       await _pumpScreen(tester, language: ArtisanLanguage.hi);
 
       // The surrounding UI is Hindi.
+      // The page title and the "AI-generated details" heading were removed.
+      expect(find.text('AI से बनाएँ'), findsNothing);
+      expect(find.text('AI द्वारा बनाई गई जानकारी'), findsNothing);
       for (final label in [
-        'AI से बनाएँ',
         'उत्पाद की जानकारी बोलें',
-        'AI द्वारा बनाई गई जानकारी',
         'उत्पाद का नाम',
         'विवरण',
         'सामग्री',
@@ -738,7 +768,7 @@ void main() {
       expect(first['category'], '');
 
       // AI-generated Hindi fields are shown exactly as returned.
-      expect(_fieldWithHint(tester, hi.productTitleHint).controller!.text, 'नीला मिट्टी का कटोरा');
+      expect(_titleField(tester).controller!.text, 'नीला मिट्टी का कटोरा');
       expect(_fieldWithHint(tester, hi.descriptionHint).controller!.text,
           'हाथ से बना नीले रंग का मिट्टी का कटोरा।');
       expect(_fieldWithHint(tester, hi.materialsHint).controller!.text, 'मिट्टी');
@@ -845,6 +875,140 @@ void main() {
       expect(find.text('Please select a product category.'), findsOneWidget);
       // Stopped before any translation/product-creation request.
       expect(backend.allRequests.length, requestsBeforePublish);
+
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  // ------------------------------------------------- publish success screen
+
+  /// The workshop page the upload screen is opened from (and returns to).
+  Future<void> openFromWorkshop(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ChangeNotifierProvider<AppState>(
+      create: (_) => AppState(initialArtisanLanguage: ArtisanLanguage.en),
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AiProductUploadScreen()),
+                ),
+                child: const Text('WORKSHOP'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('WORKSHOP'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(AiProductUploadScreen), findsOneWidget);
+  }
+
+  /// Fills the form (photo + spoken details with a category) and taps
+  /// Review & Publish.
+  Future<void> fillAndPublish(WidgetTester tester, _FakeBackend backend) async {
+    await _takePhoto(tester);
+    await _speak(tester);
+    expect(_category(tester), isNotNull);
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final publish = find.text('Review & Publish');
+    await tester.ensureVisible(publish);
+    await tester.pump();
+    ttsCalls.clear();
+    await tester.tap(publish);
+  }
+
+  Iterable<String> spoken() =>
+      ttsCalls.where((c) => c.method == 'speak').map((c) => c.arguments as String);
+
+  testWidgets('successful publish: green success screen, spoken line, back to the workshop after 5 s', (tester) async {
+    final backend = _FakeBackend()
+      ..transcripts.add('यह नीला मिट्टी का कटोरा है')
+      ..catalogResponses.add(_pricingComplete())
+      ..createSucceeds = true;
+    await http.runWithClient(() async {
+      await openFromWorkshop(tester);
+      await fillAndPublish(tester, backend);
+
+      // Let the real publish chain (translate, image, create) finish.
+      for (var i = 0; i < 60 && find.byType(PublishSuccessScreen).evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.byType(PublishSuccessScreen), findsOneWidget);
+      expect(backend.allRequests, contains('POST /api/products/'));
+      await tester.pump(); // first frame on screen -> narration + countdown start
+      await tester.pump(const Duration(milliseconds: 400)); // fade-in done
+
+      // Green, check mark, the short message; no old dialog, no buttons.
+      expect(find.text('Product published successfully!'), findsOneWidget);
+      expect(find.byKey(const Key('publish-success-check')), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Craft Published!'), findsNothing);
+      expect(find.text('Back to Workshop'), findsNothing);
+      final onSuccess = find.byType(PublishSuccessScreen);
+      for (final button in [ButtonStyleButton, IconButton, InkWell, GestureDetector]) {
+        expect(find.descendant(of: onSuccess, matching: find.byType(button)), findsNothing,
+            reason: '$button on the success screen');
+      }
+      final scaffold = tester.widget<Scaffold>(
+        find.descendant(of: onSuccess, matching: find.byType(Scaffold)),
+      );
+      expect(scaffold.backgroundColor, AppTheme.forestGreen);
+
+      // Spoken right away, exactly this (the mocked engine also "finishes"
+      // at once — which must not close the screen early).
+      expect(spoken().toList(), [ArtisanNarration.publishSuccess]);
+      expect(ArtisanNarration.publishSuccess, 'आपका उत्पाद सफलतापूर्वक प्रकाशित हुआ।');
+
+      // The back button does not leave it early.
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3)); // ~3.4 s on screen
+      expect(find.byType(PublishSuccessScreen), findsOneWidget);
+      expect(find.text('WORKSHOP'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1400)); // ~4.8 s
+      expect(find.byType(PublishSuccessScreen), findsOneWidget);
+
+      // ~5 s: closes itself and returns to the workshop (upload screen gone).
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(PublishSuccessScreen), findsNothing);
+      expect(find.byType(AiProductUploadScreen), findsNothing);
+      expect(find.text('WORKSHOP'), findsOneWidget);
+      expect(spoken().toList(), [ArtisanNarration.publishSuccess], reason: 'nothing else spoken');
+
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  testWidgets('failed publish: existing error message, no success screen', (tester) async {
+    final backend = _FakeBackend()
+      ..transcripts.add('यह नीला मिट्टी का कटोरा है')
+      ..catalogResponses.add(_pricingComplete())
+      ..createSucceeds = false;
+    await http.runWithClient(() async {
+      await openFromWorkshop(tester);
+      await fillAndPublish(tester, backend);
+
+      for (var i = 0; i < 60 && find.textContaining('Unable to publish the product.').evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.textContaining('Unable to publish the product.'), findsOneWidget);
+      expect(find.byType(PublishSuccessScreen), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(AiProductUploadScreen), findsOneWidget, reason: 'stays on the form');
+      expect(spoken(), isNot(contains(ArtisanNarration.publishSuccess)));
 
       await _drainTimers(tester);
     }, () => backend.client);

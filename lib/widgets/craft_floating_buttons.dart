@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../providers/app_state.dart';
 import '../screens/common/kalasathi_assistant_screen.dart';
 import 'active_voice_ripple.dart';
+import 'narration_highlight.dart';
 
 /// Prominent Floating KalaSathi AI Voice Assistant widget.
 ///
@@ -15,16 +16,23 @@ import 'active_voice_ripple.dart';
 /// 3. Provide smooth concentric ripple wave animation during active/listening state.
 /// 4. Maintain responsive spacing on desktop and mobile without covering navigation.
 class CraftFloatingButtons extends StatelessWidget {
-  const CraftFloatingButtons({super.key, this.strings});
+  const CraftFloatingButtons({super.key, this.strings, this.highlightId});
 
   /// Artisan labels, also passed on to the KalaSathi screen it opens; null
   /// (customer screens) keeps the existing English labels.
   final ArtisanStrings? strings;
 
+  /// Artisan screens: the narration target id that makes the button pop out
+  /// while the screen narration talks about it. Null (customer screens)
+  /// leaves the button exactly as it was.
+  final String? highlightId;
+
   @override
   Widget build(BuildContext context) {
     final appState = Provider.of<AppState>(context);
     final isListening = appState.isVoiceAssistantActive;
+
+    final button = _buildButton(context, isListening);
 
     return Padding(
       padding: const EdgeInsets.only(right: 20, bottom: 12),
@@ -43,7 +51,21 @@ class CraftFloatingButtons extends StatelessWidget {
             minRadius: 30.0,
             maxRadius: 65.0,
             ringCount: 3,
-            child: Material(
+            child: highlightId == null
+                ? button
+                : NarrationHighlightTarget(
+                    id: highlightId!,
+                    borderRadius: const BorderRadius.all(Radius.circular(28)),
+                    child: button,
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildButton(BuildContext context, bool isListening) {
+    return Material(
               color: Colors.transparent,
               child: InkWell(
                 onTap: () {
@@ -128,10 +150,6 @@ class CraftFloatingButtons extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
-      ),
-    );
+            );
   }
 }

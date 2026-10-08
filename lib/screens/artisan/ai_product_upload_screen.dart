@@ -21,10 +21,13 @@ import '../../services/camera_picker_service.dart';
 import '../../services/voice_capture_service.dart';
 import '../../widgets/decorative_background.dart';
 import '../../widgets/craft_floating_buttons.dart';
+import '../../widgets/narration_highlight.dart';
+import '../../widgets/narration_roll_panel.dart';
 import '../../widgets/narration_speaker_button.dart';
 import '../../widgets/b2b_setup_card.dart';
 import '../../widgets/marketplace_publish_card.dart';
 import '../../widgets/pricing_explanation_view.dart';
+import 'publish_success_screen.dart';
 
 /// Thrown when the "Speak product details" voice pipeline hits a specific,
 /// already-understood failure (no audio captured, speech service
@@ -334,8 +337,21 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
     }
   }
 
+  // और जानकारी: open by hand (or to show a field publishing needs).
+  final ValueNotifier<bool> _moreInfoOpen = ValueNotifier(false);
+
+  // The narration targets inside और जानकारी: it rolls open while the
+  // narration speaks about any of them.
+  static const Set<String> _moreInfoTargets = {
+    NarrationTargets.description,
+    NarrationTargets.materials,
+    NarrationTargets.category,
+    NarrationTargets.location,
+  };
+
   @override
   void dispose() {
+    _moreInfoOpen.dispose();
     _titleController.dispose();
     _descController.dispose();
     _priceController.removeListener(_onPriceFieldChanged);
@@ -1840,6 +1856,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
     }
 
     if (description.isEmpty) {
+      _moreInfoOpen.value = true; // the description lives in और जानकारी
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(_strings.enterProductDescription),
@@ -1861,6 +1878,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
 
     final category = _selectedCategory;
     if (category == null) {
+      _moreInfoOpen.value = true; // the category lives in और जानकारी
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(_strings.selectProductCategory),
@@ -2012,6 +2030,18 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
 
       var b2bRetrying = false;
 
+      if (!(b2bResult?.canRetry ?? false)) {
+        // Fully published (with its B2B listing, if one was set up): the
+        // green success screen, which closes itself after 5 seconds. The
+        // B2B product refresh runs meanwhile (it never throws).
+        final refreshing = b2bResult?.succeeded == true
+            ? appState.refreshProduct(createdProduct.id)
+            : Future<void>.value();
+        await Navigator.of(context).push(PublishSuccessScreen.route());
+        await refreshing;
+      } else {
+      // The B2B listing could not be attached: the existing dialog, with its
+      // warning and Retry B2B, so the wholesale setup is not silently lost.
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
@@ -2143,6 +2173,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
       if (b2bResult?.succeeded == true) {
         await appState.refreshProduct(createdProduct.id);
       }
+      }
 
       if (!mounted) return;
 
@@ -2257,7 +2288,24 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
   /// other catalogue field on this form (muted caps label above a bordered
   /// white box). These four fields always exist on the form from the start;
   /// only their inner content (placeholder vs. real data) changes.
-  Widget _buildPricingField({required String label, required Widget child}) {
+  Widget _buildPricingField({
+    required String label,
+    required Widget child,
+    String? highlightId,
+  }) {
+    final box = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: 12,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderLight),
+      ),
+      child: child,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2271,31 +2319,26 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
           ),
         ),
         const SizedBox(height: 6),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 12,
+        if (highlightId == null)
+          box
+        else
+          NarrationHighlightTarget(
+            id: highlightId,
+            borderRadius: const BorderRadius.all(Radius.circular(14)),
+            child: box,
           ),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppTheme.borderLight),
-          ),
-          child: child,
-        ),
       ],
     );
   }
 
   /// What the speaker reads for this screen: the workflow plus whatever the
   /// form currently shows (the same state that renders it). Read-only.
-  String _pageNarration() {
+  List<NarrationSegment> _pageNarrationSegments() {
     final title = _titleController.text.trim();
     final price = _priceController.text.trim();
     final category = _selectedCategory;
     final margin = _estimatedMargin;
-    return ArtisanNarration.createWithAi(
+    return ArtisanNarration.createWithAiSegments(
       hasPhoto: _previewImageUrl != null,
       productTitle: title.isEmpty ? null : title,
       categoryLabel:
@@ -2376,22 +2419,18 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                         ? null
                         : () => Navigator.of(context).pop(),
                   ),
-                  Text(
-                    _strings.createWithAiTitle,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textDark,
+                  NarrationHighlightTarget(
+                    id: NarrationTargets.speaker,
+                    shape: BoxShape.circle,
+                    child: NarrationSpeakerButton(
+                      segments: _pageNarrationSegments,
+                      tooltip: _strings.reviewAndPublishTooltip,
+                      // Never over (or into) the screen's own mic / spoken
+                      // AI questions.
+                      enabled: !_isRecordingVoice && !_isSpeaking,
+                      size: 34,
+                      glowColor: AppTheme.forestGreen,
                     ),
-                  ),
-                  NarrationSpeakerButton(
-                    narration: _pageNarration,
-                    tooltip: _strings.reviewAndPublishTooltip,
-                    // Never over (or into) the screen's own mic / spoken
-                    // AI questions.
-                    enabled: !_isRecordingVoice && !_isSpeaking,
-                    size: 34,
-                    glowColor: AppTheme.forestGreen,
                   ),
                 ],
               ),
@@ -2414,7 +2453,10 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     // STEP 1: MEDIA UPLOAD
                     // ---------------------------------------------------------
 
-                    GestureDetector(
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.photo,
+                      borderRadius: const BorderRadius.all(Radius.circular(20)),
+                      child: GestureDetector(
                       onTap: _openCameraOrGalleryPick,
                       child: Container(
                         width: double.infinity,
@@ -2525,6 +2567,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                                   ),
                       ),
                     ),
+                    ),
 
                     const SizedBox(height: 20),
 
@@ -2634,7 +2677,10 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     // AI's conversational cost follow-up)
                     // ---------------------------------------------------------
 
-                    SizedBox(
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.speakDetails,
+                      borderRadius: const BorderRadius.all(Radius.circular(22)),
+                      child: SizedBox(
                       width: double.infinity,
                       height: 44,
                       child: ElevatedButton.icon(
@@ -2675,6 +2721,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                           style: const TextStyle(fontSize: 13),
                         ),
                       ),
+                    ),
                     ),
 
                     // ---------------------------------------------------------
@@ -2718,27 +2765,14 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     const SizedBox(height: 20),
 
                     // ---------------------------------------------------------
-                    // AI GENERATED DETAILS
+                    // AI STATUS (no heading): working spinner, or whether the
+                    // details below are AI-generated / example content.
                     // ---------------------------------------------------------
 
+                    if (_isAiProcessing || _isGeneratingProduct || _hasGeneratedCatalog) ...[
                     Row(
                       children: [
-                        const Icon(
-                          Icons.auto_awesome,
-                          color: AppTheme.mustardGold,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _strings.aiGeneratedDetails,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textDark,
-                          ),
-                        ),
                         if (_isAiProcessing || _isGeneratingProduct) ...[
-                          const SizedBox(width: 10),
                           const SizedBox(
                             width: 14,
                             height: 14,
@@ -2818,6 +2852,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     ),
 
                     const SizedBox(height: 14),
+                    ],
 
                     // ---------------------------------------------------------
                     // TITLE
@@ -2834,13 +2869,40 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
 
                     const SizedBox(height: 6),
 
-                    TextField(
-                      controller: _titleController,
-                      enabled: !_isPublishing,
-                      decoration: InputDecoration(
-                        hintText:
-                            _strings.productTitleHint,
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.title,
+                      child: TextField(
+                        controller: _titleController,
+                        enabled: !_isPublishing,
+                        decoration: const InputDecoration(),
                       ),
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // ---------------------------------------------------------
+                    // और जानकारी (MORE DETAILS): every secondary field, in a
+                    // bar that rolls open on tap, while the narration talks
+                    // about one of them, or when publishing needs one.
+                    // ---------------------------------------------------------
+
+                    NarrationRollPanel(
+                      key: const Key('more-info-panel'),
+                      openByHand: _moreInfoOpen,
+                      narrates: _moreInfoTargets.contains,
+                      collapsed: (toggle) => RollPanelBar(
+                        icon: Icons.tune_rounded,
+                        title: _strings.moreInfo,
+                        onTap: toggle,
+                      ),
+                      expanded: (toggle) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                    RollPanelBar(
+                      icon: Icons.tune_rounded,
+                      title: _strings.moreInfo,
+                      onTap: toggle,
+                      open: true,
                     ),
 
                     const SizedBox(height: 14),
@@ -2861,13 +2923,16 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
 
                     const SizedBox(height: 6),
 
-                    TextField(
-                      controller: _descController,
-                      enabled: !_isPublishing,
-                      maxLines: 3,
-                      decoration: InputDecoration(
-                        hintText:
-                            _strings.descriptionHint,
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.description,
+                      child: TextField(
+                        controller: _descController,
+                        enabled: !_isPublishing,
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          hintText:
+                              _strings.descriptionHint,
+                        ),
                       ),
                     ),
 
@@ -2924,11 +2989,14 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
 
                     const SizedBox(height: 6),
 
-                    TextField(
-                      controller: _materialsController,
-                      enabled: !_isPublishing,
-                      decoration: InputDecoration(
-                        hintText: _strings.materialsHint,
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.materials,
+                      child: TextField(
+                        controller: _materialsController,
+                        enabled: !_isPublishing,
+                        decoration: InputDecoration(
+                          hintText: _strings.materialsHint,
+                        ),
                       ),
                     ),
 
@@ -3002,7 +3070,9 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     // CATEGORY (full width)
                     // ---------------------------------------------------------
 
-                    Column(
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.category,
+                      child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
@@ -3064,6 +3134,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                         ),
                       ],
                     ),
+                    ),
 
                     // ---------------------------------------------------------
                     // LOCATION (geotag UI demo) — empty until the artisan taps
@@ -3082,7 +3153,10 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Material(
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.location,
+                      borderRadius: const BorderRadius.all(Radius.circular(14)),
+                      child: Material(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
                       child: InkWell(
@@ -3134,6 +3208,10 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                         ),
                       ),
                     ),
+                    ),
+                    ],
+                      ),
+                    ),
 
                     // ---------------------------------------------------------
                     // AI DYNAMIC PRICING ASSISTANT — four fields, each styled
@@ -3155,8 +3233,9 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     const SizedBox(height: 18),
                     _buildPricingField(
                       label: _strings.yourCostLabel,
+                      highlightId: NarrationTargets.yourCost,
                       child: _materialCost == null
-                          ? _buildPricingPlaceholder()
+                          ? const SizedBox(height: 18)
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -3200,9 +3279,10 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     const SizedBox(height: 14),
                     _buildPricingField(
                       label: _strings.marketRangeLabel,
+                      highlightId: NarrationTargets.marketRange,
                       child: (_marketPriceMin == null ||
                               _marketPriceMax == null)
-                          ? _buildPricingPlaceholder()
+                          ? const SizedBox(height: 18)
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -3230,6 +3310,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     const SizedBox(height: 14),
                     _buildPricingField(
                       label: _strings.suggestedPriceLabel,
+                      highlightId: NarrationTargets.suggestedPrice,
                       // While a pricing follow-up question is pending (the
                       // Q&A is actively in progress but not yet complete),
                       // show the same waiting placeholder as the other
@@ -3290,8 +3371,9 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     const SizedBox(height: 14),
                     _buildPricingField(
                       label: _strings.estimatedMarginLabel,
+                      highlightId: NarrationTargets.margin,
                       child: _estimatedMargin == null
-                          ? _buildPricingPlaceholder()
+                          ? const SizedBox(height: 18)
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -3357,10 +3439,13 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     // ---------------------------------------------------------
                     if (_marketplaceOptionsVisible) ...[
                       const SizedBox(height: 20),
-                      MarketplacePublishCard(
-                        strings: _strings,
-                        selected: _selectedMarketplaces,
-                        onToggle: _toggleMarketplace,
+                      NarrationHighlightTarget(
+                        id: NarrationTargets.marketplaces,
+                        child: MarketplacePublishCard(
+                          strings: _strings,
+                          selected: _selectedMarketplaces,
+                          onToggle: _toggleMarketplace,
+                        ),
                       ),
                     ],
 
@@ -3369,7 +3454,10 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     // ---------------------------------------------------------
                     // REVIEW & PUBLISH (existing product creation API/DB)
                     // ---------------------------------------------------------
-                    SizedBox(
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.publish,
+                      borderRadius: const BorderRadius.all(Radius.circular(26)),
+                      child: SizedBox(
                       width: double.infinity,
                       height: 52,
                       child: ElevatedButton.icon(
@@ -3429,6 +3517,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                               ),
                       ),
                     ),
+                    ),
 
                     const SizedBox(height: 20),
                   ],
@@ -3440,7 +3529,10 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
             // FLOATING AI BUTTONS
             // -----------------------------------------------------------------
 
-            CraftFloatingButtons(strings: _strings),
+            CraftFloatingButtons(
+              strings: _strings,
+              highlightId: NarrationTargets.kalaSathi,
+            ),
           ],
         ),
       ),

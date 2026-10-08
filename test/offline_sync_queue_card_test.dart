@@ -75,7 +75,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('on मेरी कार्यशाला: right after the headline, before the metric cards', (tester) async {
+  testWidgets('on मेरी कार्यशाला: a collapsed bar at the top that rolls open, before the metric cards', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.reset);
@@ -95,12 +95,20 @@ void main() {
       await tester.pump();
     }, () => client);
 
-    final headline = tester.getBottomLeft(find.text('आपकी कला बढ़ रही है!!')).dy;
+    // Collapsed by default: only the bar (offline icon + title) shows.
+    final panel = find.byKey(const Key('offline-queue-panel'));
+    final crossFade = find.descendant(of: panel, matching: find.byType(AnimatedCrossFade));
+    expect(tester.widget<AnimatedCrossFade>(crossFade).crossFadeState, CrossFadeState.showFirst);
+    expect(find.byIcon(Icons.cloud_off_rounded), findsOneWidget);
+    expect(tester.getBottomLeft(panel).dy, lessThan(tester.getTopLeft(find.text('कुल उत्पाद')).dy));
+
+    // A tap rolls the existing card open, still above the metric cards.
+    await tester.tap(find.byIcon(Icons.cloud_off_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.widget<AnimatedCrossFade>(crossFade).crossFadeState, CrossFadeState.showSecond);
     final card = find.byKey(const Key('offline-sync-queue'));
     expect(card, findsOneWidget);
-    final cardTop = tester.getTopLeft(card).dy;
-    expect(cardTop, greaterThan(headline));
-    expect(cardTop - headline, lessThan(30)); // immediately after
     expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.text('कुल उत्पाद')).dy));
     expect(tester.takeException(), isNull);
 

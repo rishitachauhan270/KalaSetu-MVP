@@ -243,6 +243,8 @@ abstract class ArtisanStrings {
   String get locationLabel;
   String get addMyLocation;
   String get backToWorkshop;
+  String get publishSuccessMessage;
+  String get moreInfo;
   String unableToPublish(String reason);
 
   // ---------------------------------------------------------------------------
@@ -576,6 +578,10 @@ class _ArtisanStringsEn extends ArtisanStrings {
   String get addMyLocation => '📍 Add my location';
   @override
   String get backToWorkshop => 'Back to Workshop';
+  @override
+  String get publishSuccessMessage => 'Product published successfully!';
+  @override
+  String get moreInfo => 'More details';
   @override
   String unableToPublish(String reason) => 'Unable to publish the product. $reason';
 
@@ -973,6 +979,10 @@ class _ArtisanStringsHi extends ArtisanStrings {
   String get addMyLocation => '📍 मेरा स्थान जोड़ें';
   @override
   String get backToWorkshop => 'कार्यशाला पर वापस जाएँ';
+  @override
+  String get publishSuccessMessage => 'उत्पाद सफलतापूर्वक प्रकाशित हुआ!';
+  @override
+  String get moreInfo => 'और जानकारी';
   @override
   String unableToPublish(String reason) => 'उत्पाद प्रकाशित नहीं हो सका। $reason';
 

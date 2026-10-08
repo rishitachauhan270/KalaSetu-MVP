@@ -10,7 +10,9 @@ import 'package:artisanx/l10n/artisan_strings.dart';
 import 'package:artisanx/models/product_model.dart';
 import 'package:artisanx/providers/app_state.dart';
 import 'package:artisanx/screens/artisan/ai_product_upload_screen.dart';
+import 'package:artisanx/l10n/artisan_narration.dart';
 import 'package:artisanx/screens/customer/product_details_screen.dart';
+import 'package:artisanx/widgets/narration_highlight.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,7 +92,24 @@ ProductModel _product(int id) => ProductModel.fromJson({
       'seller_name': 'Asha', 'image_url': '', 'made_in': 'Jaipur',
     });
 
+/// Location and category live in the collapsed "और जानकारी" section:
+/// roll it open first (a tap on its bar), unless it already is.
+Future<void> _openMoreInfo(WidgetTester tester) async {
+  final panel = find.descendant(
+    of: find.byKey(const Key('more-info-panel')),
+    matching: find.byType(AnimatedCrossFade),
+  );
+  if (tester.widget<AnimatedCrossFade>(panel).crossFadeState == CrossFadeState.showSecond) return;
+  final bar = find.descendant(of: find.byKey(const Key('more-info-panel')), matching: find.byType(InkWell)).first;
+  await tester.ensureVisible(bar);
+  await tester.pump();
+  await tester.tap(bar);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
 Future<void> _tapLocation(WidgetTester tester) async {
+  await _openMoreInfo(tester);
   final field = find.byKey(const Key('location-field'));
   await tester.ensureVisible(field);
   await tester.pump();
@@ -117,7 +136,11 @@ Future<void> _fillAndPublish(WidgetTester tester) async {
 
     TextField byHint(String hint) => tester.widget<TextField>(
         find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == hint));
-    byHint('e.g. Indigo Glaze Serving Bowl').controller!.text = 'Blue Vase';
+    // The product-name field has no hint: find it by its narration target.
+    tester.widget<TextField>(find.descendant(
+      of: find.byWidgetPredicate((w) => w is NarrationHighlightTarget && w.id == NarrationTargets.title),
+      matching: find.byType(TextField),
+    )).controller!.text = 'Blue Vase';
     byHint('Enter craft description...').controller!.text = 'Handmade blue vase';
     tester
         .widget<TextField>(find.byWidgetPredicate(
@@ -125,6 +148,7 @@ Future<void> _fillAndPublish(WidgetTester tester) async {
         .controller!
         .text = '770';
 
+    await _openMoreInfo(tester);
     final dropdown = find.byType(DropdownButton<String>);
     await tester.ensureVisible(dropdown);
     await tester.pump();

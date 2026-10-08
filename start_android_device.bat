@@ -88,9 +88,17 @@ if errorlevel 1 (
 )
 
 REM --- 4. App ------------------------------------------------------------
-echo [5/5] flutter run -d %DEVICE% --dart-define=USE_ADB_REVERSE=true
+REM Local demo values (git-ignored demo_config.json), if present.
+set "DEMO_CONFIG="
+if exist "demo_config.json" (
+    set "DEMO_CONFIG=--dart-define-from-file=demo_config.json"
+) else (
+    echo [WARN] demo_config.json not found - the Aadhaar demo login has no number.
+    echo        Copy demo_config.example.json to demo_config.json and fill it in.
+)
+echo [5/5] flutter run -d %DEVICE% --dart-define=USE_ADB_REVERSE=true !DEMO_CONFIG!
 echo       ^(If the cable is re-plugged or adb restarts, run this script again.^)
-call flutter run -d %DEVICE% --dart-define=USE_ADB_REVERSE=true
+call flutter run -d %DEVICE% --dart-define=USE_ADB_REVERSE=true !DEMO_CONFIG!
 goto :eof
 
 :fail

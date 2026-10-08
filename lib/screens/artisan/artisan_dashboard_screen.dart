@@ -13,6 +13,8 @@ import '../../widgets/decorative_background.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/custom_navbar.dart';
 import '../../widgets/craft_floating_buttons.dart';
+import '../../widgets/narration_highlight.dart';
+import '../../widgets/narration_roll_panel.dart';
 import '../../widgets/narration_speaker_button.dart';
 import '../../widgets/offline_sync_queue_card.dart';
 import 'ai_product_upload_screen.dart';
@@ -307,20 +309,24 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
 
                   Row(
                     children: [
-                      NarrationSpeakerButton(
-                        narration: () => ArtisanNarration.dashboard(
-                          productCount: productCountText,
-                          orderCount: orderCountText,
-                          earnings: earningsText,
-                          orders: orders
-                              .map(NarrationOrder.fromOrder)
-                              .toList(),
-                          offlineQueueCount:
-                              OfflineSyncQueueCard.demoItems.length,
+                      NarrationHighlightTarget(
+                        id: NarrationTargets.speaker,
+                        shape: BoxShape.circle,
+                        child: NarrationSpeakerButton(
+                          segments: () => ArtisanNarration.dashboardSegments(
+                            productCount: productCountText,
+                            orderCount: orderCountText,
+                            earnings: earningsText,
+                            orders: orders
+                                .map(NarrationOrder.fromOrder)
+                                .toList(),
+                            offlineQueueCount:
+                                OfflineSyncQueueCard.demoItems.length,
+                          ),
+                          tooltip: s.dashboardOverviewTooltip,
+                          size: 38,
+                          glowColor: AppTheme.forestGreen,
                         ),
-                        tooltip: s.dashboardOverviewTooltip,
-                        size: 38,
-                        glowColor: AppTheme.forestGreen,
                       ),
                       const SizedBox(width: 8),
                       Stack(
@@ -375,38 +381,33 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
                   crossAxisAlignment:
                       CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 6),
-
-                    Text(
-                      s.dashboardGreeting(
-                        appState.currentUser?.name ?? s.artisanFallbackName,
-                      ),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppTheme.forestGreen,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-
-                    const SizedBox(height: 4),
-
-                    Text(
-                      s.dashboardHeadline,
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.forestGreenDark,
-                        letterSpacing: 0.1,
-                      ),
-                    ),
-
                     // Offline-first + auto-sync: UI preview, static demo data.
-                    const SizedBox(height: 14),
-                    const OfflineSyncQueueCard(),
+                    // A compact bar; rolls open on tap or while the
+                    // narration talks about it.
+                    const SizedBox(height: 6),
+                    NarrationRollPanel(
+                      key: const Key('offline-queue-panel'),
+                      narrates: (id) => id == NarrationTargets.offlineQueue,
+                      collapsed: (toggle) => RollPanelBar(
+                        icon: Icons.cloud_off_rounded,
+                        title: OfflineSyncQueueCard.title,
+                        color: AppTheme.terracotta,
+                        onTap: toggle,
+                      ),
+                      expanded: (toggle) => GestureDetector(
+                        onTap: toggle,
+                        child: const NarrationHighlightTarget(
+                          id: NarrationTargets.offlineQueue,
+                          child: OfflineSyncQueueCard(),
+                        ),
+                      ),
+                    ),
 
                     const SizedBox(height: 18),
 
-                    Row(
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.metrics,
+                      child: Row(
                       children: [
                         Expanded(
                           child: _buildMetricCard(
@@ -443,10 +444,14 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
                         ),
                       ],
                     ),
+                    ),
 
                     const SizedBox(height: 20),
 
-                    SizedBox(
+                    NarrationHighlightTarget(
+                      id: NarrationTargets.addProduct,
+                      borderRadius: const BorderRadius.all(Radius.circular(25)),
+                      child: SizedBox(
                       width: double.infinity,
                       height: 50,
                       child: ElevatedButton.icon(
@@ -485,23 +490,62 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
                         ),
                       ),
                     ),
+                    ),
 
                     const SizedBox(height: 26),
 
+                    // Recent orders: a compact bar; rolls open on tap or
+                    // while the narration talks about the orders.
+                    NarrationRollPanel(
+                      key: const Key('recent-orders-panel'),
+                      narrates: (id) =>
+                          id == NarrationTargets.recentOrders ||
+                          id == NarrationTargets.viewAll ||
+                          NarrationTargets.isOrder(id),
+                      collapsed: (toggle) => RollPanelBar(
+                        icon: Icons.inventory_2_outlined,
+                        title: s.recentOrders,
+                        onTap: toggle,
+                      ),
+                      expanded: (toggle) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                     Row(
                       mainAxisAlignment:
                           MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          s.recentOrders,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight:
-                                FontWeight.w700,
-                            color: AppTheme.textDark,
+                        InkWell(
+                          key: const Key('recent-orders-collapse'),
+                          onTap: toggle,
+                          borderRadius: BorderRadius.circular(8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                        NarrationHighlightTarget(
+                          id: NarrationTargets.recentOrders,
+                          borderRadius: const BorderRadius.all(Radius.circular(8)),
+                          child: Text(
+                            s.recentOrders,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight:
+                                  FontWeight.w700,
+                              color: AppTheme.textDark,
+                            ),
                           ),
                         ),
-                        TextButton(
+                              const Icon(
+                                Icons.expand_less_rounded,
+                                color: AppTheme.forestGreen,
+                                size: 28,
+                              ),
+                            ],
+                          ),
+                        ),
+                        NarrationHighlightTarget(
+                          id: NarrationTargets.viewAll,
+                          borderRadius: const BorderRadius.all(Radius.circular(20)),
+                          child: TextButton(
                           onPressed: () {
                             ScaffoldMessenger.of(context)
                                 .showSnackBar(
@@ -526,6 +570,7 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
                                   FontWeight.w600,
                             ),
                           ),
+                        ),
                         ),
                       ],
                     ),
@@ -560,7 +605,9 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
                             (context, index) {
                           final order = orders[index];
 
-                          return Container(
+                          return NarrationHighlightTarget(
+                            id: NarrationTargets.order(index),
+                            child: Container(
                             padding:
                                 const EdgeInsets.symmetric(
                               horizontal: 16,
@@ -639,19 +686,6 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
                                                   .textDark,
                                         ),
                                       ),
-                                      const SizedBox(
-                                        height: 2,
-                                      ),
-                                      Text(
-                                        '${order.orderCode} • ₹${order.totalPrice.toStringAsFixed(0)}',
-                                        style:
-                                            const TextStyle(
-                                          fontSize: 12,
-                                          color:
-                                              AppTheme
-                                                  .textMuted,
-                                        ),
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -682,9 +716,13 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
                                 ),
                               ],
                             ),
+                          ),
                           );
                         },
                       ),
+                    ],
+                      ),
+                    ),
 
                     const SizedBox(height: 16),
                   ],
@@ -692,7 +730,10 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
               ),
             ),
 
-            CraftFloatingButtons(strings: s),
+            CraftFloatingButtons(
+              strings: s,
+              highlightId: NarrationTargets.kalaSathi,
+            ),
           ],
         ),
       ),

@@ -92,3 +92,8 @@ Thumbs.db
 logs/
 *.tmp
 *.bak
+
+# Local demo values (the demo-login phone number). Copy
+# demo_config.example.json to demo_config.json and fill it in; it is passed
+# to Flutter with --dart-define-from-file=demo_config.json.
+demo_config.json

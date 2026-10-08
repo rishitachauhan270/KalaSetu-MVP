@@ -1,6 +1,11 @@
+import 'dart:io' show File;
+
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/demo_config.dart';
 import '../../l10n/artisan_narration.dart';
 import '../../l10n/auth_strings.dart';
 import '../../theme/app_theme.dart';
@@ -10,6 +15,7 @@ import '../../services/api_service.dart';
 import '../../services/camera_picker_service.dart';
 import '../../services/ai_simulation_service.dart';
 import '../../widgets/decorative_background.dart';
+import '../../widgets/narration_highlight.dart';
 import '../../widgets/narration_speaker_button.dart';
 import '../artisan/artisan_dashboard_screen.dart';
 import '../customer/customer_home_screen.dart';
@@ -22,13 +28,11 @@ class WelcomeAuthScreen extends StatefulWidget {
 }
 
 class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
-  final TextEditingController _phoneController = TextEditingController(
-    text: '98765 43210',
-  );
+  // Both fields start empty: the Aadhaar demo scan (camera icon) or the
+  // user fills them.
+  final TextEditingController _phoneController = TextEditingController();
 
-  final TextEditingController _otpController = TextEditingController(
-    text: '123456',
-  );
+  final TextEditingController _otpController = TextEditingController();
 
   bool _isLoading = false;
   bool _isSendingOtp = false;
@@ -36,6 +40,19 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
   bool _isPehchanVerified = false;
   String? _pehchanIdCode;
   bool _isVerifyingPehchan = false;
+
+  // ============================================================
+  // AADHAAR DEMO SCAN STATE
+  // ============================================================
+  //
+  // Demo only: no OCR. The "scan" fills in the main demo artisan's existing
+  // account number, from the local, git-ignored demo_config.json (DemoConfig).
+  static const Duration _aadhaarScanDuration = Duration(milliseconds: 1600);
+
+  bool _isScanningAadhaar = false;
+
+  // The captured photo, kept in memory only while the scan overlay shows it.
+  Uint8List? _aadhaarPhoto;
 
   // ============================================================
   // LOCAL UI ROLE SELECTION
@@ -129,9 +146,111 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
   }
 
   // ============================================================
+  // AADHAAR DEMO SCAN (camera icon)
+  // ============================================================
+  //
+  // Front-end demo: the camera photo stays on the device (shown only in
+  // the scan overlay, never uploaded, no OCR). After a short scan the phone
+  // field gets [DemoConfig.aadhaarPhone] and the OTP field the fresh random OTP
+  // the existing /auth/request-otp returns, so the existing Continue/login
+  // flow accepts it. Nothing logs in or navigates here.
+
+  Future<void> _handleScanAadhaarDemo() async {
+    // Built without demo_config.json: there is no demo number to fill in.
+    final phoneText = DemoConfig.aadhaarPhone;
+    if (phoneText.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Demo phone number not configured: run with '
+            '--dart-define-from-file=demo_config.json',
+          ),
+          backgroundColor: AppTheme.terracotta,
+        ),
+      );
+      return;
+    }
+
+    final XFile? photo;
+    try {
+      photo = await ImagePicker().pickImage(source: ImageSource.camera);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_strings.documentCaptureFailed(e.toString())),
+          backgroundColor: AppTheme.terracotta,
+        ),
+      );
+      return;
+    }
+
+    // The user backed out of the camera.
+    if (photo == null || !mounted) return;
+
+    final bytes = await photo.readAsBytes();
+    _deleteLocalPhoto(photo);
+    if (!mounted) return;
+
+    setState(() {
+      _isScanningAadhaar = true;
+      _aadhaarPhoto = bytes;
+    });
+
+    String? otp;
+    Object? otpError;
+
+    await Future.wait([
+      Future<void>.delayed(_aadhaarScanDuration),
+      ApiService.requestOtp('+91 $phoneText').then<void>(
+        (res) => otp = res['debug_otp']?.toString(),
+        onError: (Object e) => otpError = e,
+      ),
+    ]);
+
+    if (!mounted) return;
+
+    final validOtp = otp != null && RegExp(r'^\d{6}$').hasMatch(otp!);
+
+    setState(() {
+      _isScanningAadhaar = false;
+      _aadhaarPhoto = null;
+      _phoneController.text = phoneText;
+      _otpController.text = validOtp ? otp! : '';
+    });
+
+    if (otpError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_strings.unableToSendOtp(otpError.toString())),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } else if (!validOtp) {
+      // An SMS provider sent the code instead: the user types it.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_strings.otpSent('+91 $phoneText')),
+          backgroundColor: AppTheme.forestGreen,
+        ),
+      );
+    }
+  }
+
+  /// Removes the camera's temporary copy of the photo (none on web).
+  static void _deleteLocalPhoto(XFile photo) {
+    if (kIsWeb) return;
+    File(photo.path).delete().ignore();
+  }
+
+  // ============================================================
   // PEHCHAN ID
   // ============================================================
 
+  // Kept unchanged, but the login camera icon now runs the Aadhaar demo
+  // scan above instead, so nothing calls this during the demo.
+  // ignore: unused_element
   void _handleScanPehchanId() async {
     // The camera icon opens the device camera directly (no choice sheet).
     final result = await CameraPickerService.captureWithCamera(
@@ -383,7 +502,9 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
         _selectedRole == UserRoleType.artisan;
 
     return Scaffold(
-      body: DecorativeBackground(
+      body: Stack(
+        children: [
+      DecorativeBackground(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(
             horizontal: 28,
@@ -401,11 +522,15 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  NarrationSpeakerButton(
-                    narration: ArtisanNarration.login,
-                    tooltip: _strings.welcomeTooltip,
-                    size: 38,
-                    glowColor: AppTheme.terracotta,
+                  NarrationHighlightTarget(
+                    id: NarrationTargets.speaker,
+                    shape: BoxShape.circle,
+                    child: NarrationSpeakerButton(
+                      segments: ArtisanNarration.loginSegments,
+                      tooltip: _strings.welcomeTooltip,
+                      size: 38,
+                      glowColor: AppTheme.terracotta,
+                    ),
                   ),
                 ],
               ),
@@ -432,6 +557,7 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
                 children: [
                   // ARTISAN
                   _buildRoleCircle(
+                    highlightId: NarrationTargets.roleArtisan,
                     title: _strings.roleArtisan,
                     icon: Icons.gavel_rounded,
                     isSelected: isArtisanSelected,
@@ -447,6 +573,7 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
 
                   // CUSTOMER
                   _buildRoleCircle(
+                    highlightId: NarrationTargets.roleCustomer,
                     title: _strings.roleCustomer,
                     icon: Icons.shopping_cart_outlined,
                     isSelected: !isArtisanSelected,
@@ -497,14 +624,18 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
 
                       const SizedBox(height: 12),
 
-                      // Only the camera icon: it starts the existing ID scan
-                      // (unchanged); a check mark once verified.
+                      // Only the camera icon: it starts the Aadhaar demo
+                      // scan; a check mark once verified.
                       Center(
+                        child: NarrationHighlightTarget(
+                        id: NarrationTargets.idPhoto,
+                        shape: BoxShape.circle,
                         child: IconButton(
                           key: const Key('pehchan-scan-camera'),
-                          onPressed: _isVerifyingPehchan
-                              ? null
-                              : _handleScanPehchanId,
+                          onPressed:
+                              _isVerifyingPehchan || _isScanningAadhaar
+                                  ? null
+                                  : _handleScanAadhaarDemo,
                           iconSize: 40,
                           tooltip: _isPehchanVerified
                               ? _strings.pehchanRescanButton
@@ -528,6 +659,7 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
                                       : Icons
                                           .camera_alt_outlined,
                                 ),
+                        ),
                         ),
                       ),
                     ],
@@ -584,7 +716,9 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
 
                   const SizedBox(height: 8),
 
-                  Container(
+                  NarrationHighlightTarget(
+                    id: NarrationTargets.phone,
+                    child: Container(
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius:
@@ -689,6 +823,7 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
                       ],
                     ),
                   ),
+                  ),
                 ],
               ),
 
@@ -713,7 +848,9 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
 
                   const SizedBox(height: 8),
 
-                  Container(
+                  NarrationHighlightTarget(
+                    id: NarrationTargets.otp,
+                    child: Container(
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius:
@@ -780,6 +917,7 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
                       ],
                     ),
                   ),
+                  ),
                 ],
               ),
 
@@ -789,7 +927,9 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
               // CONTINUE
               // ==================================================
 
-              SizedBox(
+              NarrationHighlightTarget(
+                id: NarrationTargets.continueButton,
+                child: SizedBox(
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton(
@@ -825,6 +965,7 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
                         ),
                 ),
               ),
+              ),
 
               const SizedBox(height: 22),
 
@@ -842,6 +983,15 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
           ),
         ),
       ),
+
+          // Aadhaar demo scan overlay (between capture and auto-fill).
+          if (_isScanningAadhaar)
+            _AadhaarScanOverlay(
+              photo: _aadhaarPhoto,
+              label: _strings.aadhaarScanning,
+            ),
+        ],
+      ),
     );
   }
 
@@ -850,12 +1000,16 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
   // ============================================================
 
   Widget _buildRoleCircle({
+    required String highlightId,
     required String title,
     required IconData icon,
     required bool isSelected,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return NarrationHighlightTarget(
+      id: highlightId,
+      shape: BoxShape.circle,
+      child: GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -912,6 +1066,139 @@ class _WelcomeAuthScreenState extends State<WelcomeAuthScreen> {
                   : AppTheme.textDark,
             ),
           ],
+        ),
+      ),
+      ),
+    );
+  }
+}
+// ============================================================
+// AADHAAR DEMO SCAN OVERLAY
+// ============================================================
+
+/// Dims the login screen and shows the captured photo in a card frame with
+/// a moving scan line and the "Scanning Aadhaar..." label. Blocks taps
+/// while visible.
+class _AadhaarScanOverlay extends StatefulWidget {
+  const _AadhaarScanOverlay({
+    required this.photo,
+    required this.label,
+  });
+
+  final Uint8List? photo;
+  final String label;
+
+  @override
+  State<_AadhaarScanOverlay> createState() => _AadhaarScanOverlayState();
+}
+
+class _AadhaarScanOverlayState extends State<_AadhaarScanOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _scanLine = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _scanLine.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const placeholder = Center(
+      child: Icon(
+        Icons.badge_outlined,
+        size: 56,
+        color: AppTheme.textMuted,
+      ),
+    );
+
+    return Positioned.fill(
+      key: const Key('aadhaar-scan-overlay'),
+      child: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.55),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Aadhaar card proportions (85.6 x 54 mm).
+              Container(
+                width: 280,
+                height: 177,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: AppTheme.terracotta,
+                    width: 2,
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (widget.photo != null)
+                        Image.memory(
+                          widget.photo!,
+                          fit: BoxFit.cover,
+                          cacheWidth: 600,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, _, _) => placeholder,
+                        )
+                      else
+                        placeholder,
+                      AnimatedBuilder(
+                        animation: _scanLine,
+                        builder: (context, _) => Align(
+                          alignment: Alignment(0, -1 + 2 * _scanLine.value),
+                          child: Container(
+                            height: 3,
+                            decoration: BoxDecoration(
+                              color: AppTheme.terracotta,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppTheme.terracotta
+                                      .withValues(alpha: 0.6),
+                                  blurRadius: 12,
+                                  spreadRadius: 2,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    widget.label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
