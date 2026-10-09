@@ -451,9 +451,12 @@ void main() {
       expect(_price(tester), '1100');
       expect(find.text('₹300'), findsOneWidget); // material cost
       expect(find.text('₹750'), findsOneWidget); // backend total cost
-      expect(find.text('₹900 – ₹1400'), findsOneWidget); // market range
+      // बाज़ार दाम is the fixed range, never the AI's (900–1400) estimate.
+      expect(find.text('₹300 – ₹600'), findsOneWidget); // market range
+      expect(find.text('₹900 – ₹1400'), findsNothing);
       expect(find.text('₹350'), findsOneWidget); // margin = 1100 - 750
-      expect(find.text('Based on your cost + 20% skill margin'), findsOneWidget);
+      // The "cost + 20% skill margin" line is no longer shown.
+      expect(find.text('Based on your cost + 20% skill margin'), findsNothing);
 
       // Editing the price still updates the margin live.
       await tester.enterText(_priceField, '1200');
@@ -602,8 +605,9 @@ void main() {
       expect(last['known_material_cost'], 300);
       expect(last['known_market_price_min'], 900);
       expect(last['known_market_price_max'], 1400);
-      // ...and the final listing shows it, not "waiting for AI pricing".
-      expect(find.text('₹900 – ₹1400'), findsOneWidget);
+      // ...while the बाज़ार दाम box still shows only the fixed range.
+      expect(find.text('₹300 – ₹600'), findsOneWidget);
+      expect(find.text('₹900 – ₹1400'), findsNothing);
       expect(find.text('₹0'), findsOneWidget); // other cost
       expect(_price(tester), '840');
       await _drainTimers(tester);
@@ -791,16 +795,22 @@ void main() {
       expect(_price(tester), '1100');
       expect(find.text('₹300'), findsOneWidget);
       expect(find.text('₹750'), findsOneWidget);
-      expect(find.text('₹900 – ₹1400'), findsOneWidget);
+      expect(find.text('₹300 – ₹600'), findsOneWidget); // fixed बाज़ार दाम
+      expect(find.text('₹900 – ₹1400'), findsNothing);
       expect(find.text('₹350'), findsOneWidget);
-      expect(find.text('आपकी लागत + 20% हुनर के मुनाफ़े के आधार पर'), findsOneWidget);
+      // Removed: the "+20%" basis line, the inner AI heading, the margin note.
+      expect(find.text('आपकी लागत + 20% हुनर के मुनाफ़े के आधार पर'), findsNothing);
+      expect(find.text('बाज़ार दाम (AI का अनुमान)'), findsNothing);
+      expect(find.text('हर पीस पर मुनाफ़ा (दाम − आपकी लागत)'), findsNothing);
+      expect(find.text('बाज़ार दाम'), findsOneWidget); // the main heading stays
       for (final label in ['आपकी लागत', 'सामान की लागत', 'कुल लागत', 'अनुमानित मुनाफ़ा']) {
         expect(find.text(label), findsOneWidget, reason: label);
       }
       await tester.enterText(_priceField, '1200');
       await tester.pump();
       expect(find.text('₹450'), findsOneWidget);
-      expect(find.text('आपने यह दाम बदला है (सुझाया गया: ₹1100)'), findsOneWidget);
+      // No "price changed" (or any other) explanation under the price.
+      expect(find.text('आपने यह दाम बदला है (सुझाया गया: ₹1100)'), findsNothing);
 
       // B2B is offered exactly as before (its own, already-Hindi card).
       expect(find.text('💼 थोक में बेचें?'), findsOneWidget);
@@ -1010,6 +1020,202 @@ void main() {
       expect(find.byType(AiProductUploadScreen), findsOneWidget, reason: 'stays on the form');
       expect(spoken(), isNot(contains(ArtisanNarration.publishSuccess)));
 
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  // ---------------------------------------------- fixed बाज़ार दाम (₹300–₹600)
+
+  String marketShown(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(const Key('market-range-value'))).data!;
+
+  testWidgets('बाज़ार दाम is ₹300 – ₹600 from the start, before any AI pricing', (tester) async {
+    final backend = _FakeBackend();
+    await http.runWithClient(() async {
+      await _pumpScreen(tester);
+      expect(marketShown(tester), '₹300 – ₹600');
+      expect(find.text('Market Range (AI Estimate)'), findsNothing);
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  testWidgets('AI pricing with a different market range and a cost-above-market warning: '
+      'बाज़ार दाम stays ₹300 – ₹600, the other fields still follow the backend', (tester) async {
+    final backend = _FakeBackend()
+      ..transcripts.addAll(['यह नीला मिट्टी का कटोरा है', 'तीन सौ रुपये'])
+      ..catalogResponses.addAll([
+        _firstTurn(),
+        {
+          ..._pricingComplete(),
+          'market_price_min': 120,
+          'market_price_max': 250,
+          'raw_material_cost': 300,
+          'total_cost': 750,
+          'fair_price': 900,
+          'suggested_price': 900,
+          'pricing_basis': 'fair_price',
+          'price_warnings': ['cost_above_market'],
+          'price_warning_message':
+              'आपकी लागत ₹750 है, जो AI के अनुमानित बाज़ार दाम (अधिकतम ₹250) से ज़्यादा है। '
+              'बाज़ार दाम सिर्फ़ AI का अनुमान है, असली दाम अलग हो सकते हैं।',
+        },
+      ]);
+    await http.runWithClient(() async {
+      await _pumpScreen(tester);
+      await _takePhoto(tester);
+      expect(marketShown(tester), '₹300 – ₹600');
+
+      await _speak(tester); // product details -> the AI asks about the cost
+      expect(find.text(_followUpQuestion), findsOneWidget); // conversation kept
+      expect(marketShown(tester), '₹300 – ₹600');
+
+      await tester.tap(find.text('Listening... tap to stop')); // the cost answer
+      await _settle(tester);
+
+      // The AI's range reached the backend's pricing flow as before...
+      expect(backend.catalogRequests[1]['expecting_field'], 'raw_material_cost');
+      // ...but the box still shows only the fixed range.
+      expect(marketShown(tester), '₹300 – ₹600');
+      expect(find.text('₹120 – ₹250'), findsNothing);
+
+      // Other fields: exactly the backend's numbers / the existing formula.
+      expect(_price(tester), '900'); // suggested price
+      expect(find.text('₹750'), findsOneWidget); // total cost
+      expect(find.text('₹150'), findsOneWidget); // margin = 900 - 750
+
+      // Removed: cost+20% line, cost-above-market box, margin note, AI heading.
+      expect(find.text('Based on your cost + 20% skill margin'), findsNothing);
+      expect(find.textContaining('AI के अनुमानित बाज़ार दाम'), findsNothing);
+      expect(find.text('Profit per piece (price − your cost)'), findsNothing);
+      expect(find.text('Market Range (AI Estimate)'), findsNothing);
+
+      // Editing the price still recalculates the margin live.
+      await tester.enterText(_priceField, '1000');
+      await tester.pump();
+      expect(find.text('₹250'), findsOneWidget); // 1000 - 750
+      expect(marketShown(tester), '₹300 – ₹600');
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  // ------------------------------- pricing boxes: values only, no messages
+
+  /// Every Text inside the four pricing boxes (आपकी लागत, बाज़ार दाम,
+  /// सुझाया गया दाम, अनुमानित मुनाफ़ा), found by their narration targets.
+  List<String> pricingTexts(WidgetTester tester) {
+    const ids = {
+      NarrationTargets.yourCost,
+      NarrationTargets.marketRange,
+      NarrationTargets.suggestedPrice,
+      NarrationTargets.margin,
+    };
+    final boxes = find.byWidgetPredicate((w) => w is NarrationHighlightTarget && ids.contains(w.id));
+    expect(boxes, findsNWidgets(4));
+    return tester
+        .widgetList<Text>(find.descendant(of: boxes, matching: find.byType(Text)))
+        .map((t) => t.data ?? '')
+        .where((t) => t.isNotEmpty)
+        .toList();
+  }
+
+  /// No explanation / warning wording of any kind.
+  void expectNoPricingMessages(WidgetTester tester) {
+    for (final fragment in [
+      'Based on', 'skill margin', 'market', 'Market Range (AI', 'changed',
+      'Profit per piece', 'loss', 'below', 'above',
+      'आधार पर', 'बाज़ार अनुमान', 'अनुमानित बाज़ार', 'घाटा', 'बदला', 'हर पीस पर मुनाफ़ा', 'AI का अनुमान',
+    ]) {
+      expect(find.textContaining(fragment), findsNothing, reason: fragment);
+    }
+    expect(find.byIcon(Icons.info_outline), findsNothing); // the warning box icon
+  }
+
+  testWidgets('pricing boxes show no message before any AI pricing', (tester) async {
+    final backend = _FakeBackend();
+    await http.runWithClient(() async {
+      await _pumpScreen(tester);
+      expectNoPricingMessages(tester);
+      // Inside the boxes: only the fixed बाज़ार दाम and the ₹ sign.
+      expect(pricingTexts(tester).toSet(), {'₹300 – ₹600', '₹'});
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  testWidgets('after AI pricing with warnings: only the prices, which still calculate', (tester) async {
+    final backend = _FakeBackend()
+      ..transcripts.addAll(['यह नीला मिट्टी का कटोरा है', 'तीन सौ रुपये'])
+      ..catalogResponses.addAll([
+        _firstTurn(),
+        {
+          ..._pricingComplete(),
+          'total_cost': 420,
+          'raw_material_cost': 300,
+          'labour_cost': 100,
+          'other_cost': 20,
+          'fair_price': 510,
+          'suggested_price': 510,
+          'market_price_min': 300,
+          'market_price_max': 480,
+          'pricing_basis': 'market_capped',
+          // The screenshot's warning, plus a market-comparison one.
+          'price_warnings': ['fair_price_above_market'],
+          'price_warning_message': 'उचित मुनाफ़े के साथ आपका दाम AI के बाज़ार अनुमान से थोड़ा ऊपर है।',
+        },
+      ]);
+    await http.runWithClient(() async {
+      await _pumpScreen(tester);
+      await _takePhoto(tester);
+      await _speak(tester);
+      await tester.tap(find.text('Listening... tap to stop'));
+      await _settle(tester);
+
+      expect(_price(tester), '510'); // सुझाया गया दाम: only the price
+      expect(find.text('₹420'), findsOneWidget); // total cost
+      expect(find.text('₹90'), findsOneWidget); // अनुमानित मुनाफ़ा = 510 - 420
+      expect(find.text('उचित मुनाफ़े के साथ आपका दाम AI के बाज़ार अनुमान से थोड़ा ऊपर है।'), findsNothing);
+      expectNoPricingMessages(tester);
+      // Inside the boxes: the cost-row labels and ₹ values only.
+      for (final text in pricingTexts(tester)) {
+        expect(text == '₹' || text.startsWith('₹') || const {'Material cost', 'Labour cost', 'Other cost', 'Total cost'}.contains(text),
+            isTrue, reason: 'unexpected text in a pricing box: $text');
+      }
+
+      // Editing the price: profit recalculates, still no message appears.
+      await tester.enterText(_priceField, '600');
+      await tester.pump();
+      expect(find.text('₹180'), findsOneWidget); // 600 - 420
+      expectNoPricingMessages(tester);
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  testWidgets('a stated price below cost: the loss shows only as the profit value', (tester) async {
+    final backend = _FakeBackend()
+      ..transcripts.addAll(['यह नीला मिट्टी का कटोरा है', 'तीन सौ रुपये'])
+      ..catalogResponses.addAll([
+        _firstTurn(),
+        {
+          ..._pricingComplete(),
+          'total_cost': 750,
+          'suggested_price': 500,
+          'pricing_basis': 'artisan_stated',
+          'price_warnings': ['stated_price_below_cost', 'cost_above_market'],
+          'price_warning_message':
+              'आपका बताया दाम ₹500 आपकी लागत ₹750 से कम है — इससे घाटा होगा। '
+              'आपकी लागत ₹750 है, जो AI के अनुमानित बाज़ार दाम (अधिकतम ₹600) से ज़्यादा है। '
+              'बाज़ार दाम सिर्फ़ AI का अनुमान है, असली दाम अलग हो सकते हैं।',
+        },
+      ]);
+    await http.runWithClient(() async {
+      await _pumpScreen(tester);
+      await _takePhoto(tester);
+      await _speak(tester);
+      await tester.tap(find.text('Listening... tap to stop'));
+      await _settle(tester);
+
+      expect(_price(tester), '500');
+      expect(find.text('₹-250'), findsOneWidget); // profit value only
+      expectNoPricingMessages(tester);
       await _drainTimers(tester);
     }, () => backend.client);
   });

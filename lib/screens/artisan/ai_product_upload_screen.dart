@@ -26,7 +26,6 @@ import '../../widgets/narration_roll_panel.dart';
 import '../../widgets/narration_speaker_button.dart';
 import '../../widgets/b2b_setup_card.dart';
 import '../../widgets/marketplace_publish_card.dart';
-import '../../widgets/pricing_explanation_view.dart';
 import 'publish_success_screen.dart';
 
 /// Thrown when the "Speak product details" voice pipeline hits a specific,
@@ -124,6 +123,12 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
   double? _marketPriceMin;
   double? _marketPriceMax;
 
+  // बाज़ार दाम as shown to the artisan: a fixed range, never the AI's
+  // estimate (which still goes to the backend's pricing, unchanged).
+  static const int _shownMarketMin = 300;
+  static const int _shownMarketMax = 600;
+  static const String _shownMarketRange = '₹$_shownMarketMin – ₹$_shownMarketMax';
+
   // The backend's deterministic pricing breakdown (total cost, basis,
   // warnings), captured when the Q&A completes. Display-only: Flutter never
   // calculates a price, and only `suggested_price` feeds _priceController.
@@ -141,13 +146,6 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
     final price = double.tryParse(_priceController.text.trim());
     if (price == null) return null;
     return price - total;
-  }
-
-  /// The artisan typed a different price than the backend suggested.
-  bool get _priceEditedByArtisan {
-    final suggested = _pricingExplanation?.suggestedPrice;
-    if (suggested == null) return false;
-    return double.tryParse(_priceController.text.trim()) != suggested;
   }
 
   // Single flag driving the unified "Generate Product with AI" pipeline
@@ -2115,7 +2113,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                           const SizedBox(height: 6),
                           _buildPriceAssistantRow(
                             _strings.publishedMarketRange,
-                            '₹${_marketPriceMin!.round()} – ₹${_marketPriceMax!.round()}',
+                            _shownMarketRange,
                           ),
                         ],
                         const SizedBox(height: 6),
@@ -2349,11 +2347,12 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
         totalCost: (_materialCost != null && _totalCost != null)
             ? _totalCost!.round().toString()
             : null,
+        // The fixed range the बाज़ार दाम box shows (same moment as before).
         marketMin: (_marketPriceMin != null && _marketPriceMax != null)
-            ? _marketPriceMin!.round().toString()
+            ? '$_shownMarketMin'
             : null,
         marketMax: (_marketPriceMin != null && _marketPriceMax != null)
-            ? _marketPriceMax!.round().toString()
+            ? '$_shownMarketMax'
             : null,
         suggestedPrice:
             (_followUpQuestion == null && price.isNotEmpty) ? price : null,
@@ -3280,31 +3279,15 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     _buildPricingField(
                       label: _strings.marketRangeLabel,
                       highlightId: NarrationTargets.marketRange,
-                      child: (_marketPriceMin == null ||
-                              _marketPriceMax == null)
-                          ? const SizedBox(height: 18)
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _strings.marketRangeEstimate,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '₹${_marketPriceMin!.round()} – ₹${_marketPriceMax!.round()}',
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.textDark,
-                                  ),
-                                ),
-                              ],
-                            ),
+                      child: const Text(
+                        _shownMarketRange,
+                        key: Key('market-range-value'),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textDark,
+                        ),
+                      ),
                     ),
 
                     const SizedBox(height: 14),
@@ -3356,14 +3339,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                                     ),
                                   ],
                                 ),
-                                // Why this price + any warning (display
-                                // only; the field above stays the price).
-                                if (_pricingExplanation != null)
-                                  PricingExplanationView(
-                                    explanation: _pricingExplanation!,
-                                    priceEdited: _priceEditedByArtisan,
-                                    strings: _strings,
-                                  ),
+                                // Only the price: no explanation or warning.
                               ],
                             ),
                     ),
@@ -3386,12 +3362,6 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                                         ? AppTheme.forestGreen
                                         : AppTheme.terracotta,
                                   ),
-                                ),
-                                // A rupee profit, not the "% skill margin"
-                                // mentioned under Suggested Price.
-                                Text(
-                                  _strings.marginExplanation,
-                                  style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
                                 ),
                               ],
                             ),
