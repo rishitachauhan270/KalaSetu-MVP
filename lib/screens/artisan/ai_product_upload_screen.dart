@@ -117,17 +117,15 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
   double? _labourCost;
   double? _otherCost;
 
-  // LLM-ESTIMATED comparable price range for this specific product — there
-  // is no live marketplace/pricing-data source in this project. Always
-  // displayed labeled as an AI estimate, never as real-time market data.
-  double? _marketPriceMin;
-  double? _marketPriceMax;
-
   // बाज़ार दाम as shown to the artisan: a fixed range, never the AI's
   // estimate (which still goes to the backend's pricing, unchanged).
   static const int _shownMarketMin = 300;
   static const int _shownMarketMax = 600;
   static const String _shownMarketRange = '₹$_shownMarketMin – ₹$_shownMarketMax';
+
+  /// The range is shown only once the cost conversation has completed (the
+  /// same moment आपकी लागत fills in); a new photo clears it again.
+  bool get _marketRangeVisible => _materialCost != null;
 
   // The backend's deterministic pricing breakdown (total cost, basis,
   // warnings), captured when the Q&A completes. Display-only: Flutter never
@@ -1284,8 +1282,6 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
       _labourTimeHours = null;
       _labourCost = null;
       _otherCost = null;
-      _marketPriceMin = null;
-      _marketPriceMax = null;
       _pricingExplanation = null;
       // The previous product's material must not carry over either (the
       // catalogue only overwrites it when the AI names a material).
@@ -1623,8 +1619,6 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
         final labourTimeHours = catalogResult['labour_time_hours'];
         final labourCost = catalogResult['labour_cost'];
         final otherCost = catalogResult['other_cost'];
-        final marketMin = catalogResult['market_price_min'];
-        final marketMax = catalogResult['market_price_max'];
 
         if (materialCost is num) {
           _materialCost = materialCost.toDouble();
@@ -1632,8 +1626,6 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
               labourTimeHours is num ? labourTimeHours.toDouble() : null;
           _labourCost = labourCost is num ? labourCost.toDouble() : null;
           _otherCost = otherCost is num ? otherCost.toDouble() : null;
-          _marketPriceMin = marketMin is num ? marketMin.toDouble() : null;
-          _marketPriceMax = marketMax is num ? marketMax.toDouble() : null;
         }
 
         // Either a real cost breakdown was just captured above, or the
@@ -2108,8 +2100,7 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                           _strings.publishedYourCost,
                           '₹${_totalCost!.round()}',
                         ),
-                        if (_marketPriceMin != null &&
-                            _marketPriceMax != null) ...[
+                        if (_marketRangeVisible) ...[
                           const SizedBox(height: 6),
                           _buildPriceAssistantRow(
                             _strings.publishedMarketRange,
@@ -2347,13 +2338,9 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
         totalCost: (_materialCost != null && _totalCost != null)
             ? _totalCost!.round().toString()
             : null,
-        // The fixed range the बाज़ार दाम box shows (same moment as before).
-        marketMin: (_marketPriceMin != null && _marketPriceMax != null)
-            ? '$_shownMarketMin'
-            : null,
-        marketMax: (_marketPriceMin != null && _marketPriceMax != null)
-            ? '$_shownMarketMax'
-            : null,
+        // The fixed range, exactly when the बाज़ार दाम box shows it.
+        marketMin: _marketRangeVisible ? '$_shownMarketMin' : null,
+        marketMax: _marketRangeVisible ? '$_shownMarketMax' : null,
         suggestedPrice:
             (_followUpQuestion == null && price.isNotEmpty) ? price : null,
         margin: margin?.round(),
@@ -3279,15 +3266,19 @@ class _AiProductUploadScreenState extends State<AiProductUploadScreen> {
                     _buildPricingField(
                       label: _strings.marketRangeLabel,
                       highlightId: NarrationTargets.marketRange,
-                      child: const Text(
-                        _shownMarketRange,
-                        key: Key('market-range-value'),
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.textDark,
-                        ),
-                      ),
+                      // Empty (same height as the other empty boxes) until
+                      // the cost conversation has completed.
+                      child: !_marketRangeVisible
+                          ? const SizedBox(height: 18)
+                          : const Text(
+                              _shownMarketRange,
+                              key: Key('market-range-value'),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textDark,
+                              ),
+                            ),
                     ),
 
                     const SizedBox(height: 14),

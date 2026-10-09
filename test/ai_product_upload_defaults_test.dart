@@ -12,6 +12,7 @@ import 'package:artisanx/screens/artisan/ai_product_upload_screen.dart';
 import 'package:artisanx/screens/artisan/publish_success_screen.dart';
 import 'package:artisanx/theme/app_theme.dart';
 import 'package:artisanx/services/api_service.dart';
+import 'package:artisanx/services/voice_capture_service.dart';
 import 'package:artisanx/widgets/narration_highlight.dart';
 import 'package:artisanx/widgets/narration_speaker_button.dart';
 import 'package:flutter/material.dart';
@@ -1026,14 +1027,18 @@ void main() {
 
   // ---------------------------------------------- fixed बाज़ार दाम (₹300–₹600)
 
-  String marketShown(WidgetTester tester) =>
-      tester.widget<Text>(find.byKey(const Key('market-range-value'))).data!;
+  /// The बाज़ार दाम box's value, or null while the box is empty.
+  String? marketShown(WidgetTester tester) {
+    final value = find.byKey(const Key('market-range-value'));
+    return value.evaluate().isEmpty ? null : tester.widget<Text>(value).data;
+  }
 
-  testWidgets('बाज़ार दाम is ₹300 – ₹600 from the start, before any AI pricing', (tester) async {
+  testWidgets('बाज़ार दाम is empty on the initial screen', (tester) async {
     final backend = _FakeBackend();
     await http.runWithClient(() async {
       await _pumpScreen(tester);
-      expect(marketShown(tester), '₹300 – ₹600');
+      expect(marketShown(tester), isNull);
+      expect(find.text('₹300 – ₹600'), findsNothing);
       expect(find.text('Market Range (AI Estimate)'), findsNothing);
       await _drainTimers(tester);
     }, () => backend.client);
@@ -1063,11 +1068,11 @@ void main() {
     await http.runWithClient(() async {
       await _pumpScreen(tester);
       await _takePhoto(tester);
-      expect(marketShown(tester), '₹300 – ₹600');
+      expect(marketShown(tester), isNull); // photo only: still empty
 
       await _speak(tester); // product details -> the AI asks about the cost
       expect(find.text(_followUpQuestion), findsOneWidget); // conversation kept
-      expect(marketShown(tester), '₹300 – ₹600');
+      expect(marketShown(tester), isNull); // cost question pending: still empty
 
       await tester.tap(find.text('Listening... tap to stop')); // the cost answer
       await _settle(tester);
@@ -1135,8 +1140,8 @@ void main() {
     await http.runWithClient(() async {
       await _pumpScreen(tester);
       expectNoPricingMessages(tester);
-      // Inside the boxes: only the fixed बाज़ार दाम and the ₹ sign.
-      expect(pricingTexts(tester).toSet(), {'₹300 – ₹600', '₹'});
+      // Inside the boxes: only the ₹ sign (बाज़ार दाम is still empty).
+      expect(pricingTexts(tester).toSet(), {'₹'});
       await _drainTimers(tester);
     }, () => backend.client);
   });
@@ -1216,6 +1221,55 @@ void main() {
       expect(_price(tester), '500');
       expect(find.text('₹-250'), findsOneWidget); // profit value only
       expectNoPricingMessages(tester);
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  testWidgets('बाज़ार दाम stays empty while cost answers are still being collected', (tester) async {
+    final backend = _FakeBackend()
+      ..transcripts.addAll(['यह नीला मिट्टी का कटोरा है', 'तीन सौ रुपये'])
+      // Turn 2 answers the material cost but the AI still asks for more.
+      ..catalogResponses.addAll([_firstTurn(), askingOtherCost()]);
+    await http.runWithClient(() async {
+      await _pumpScreen(tester);
+      await _takePhoto(tester);
+      await _speak(tester);
+      await tester.tap(find.text('Listening... tap to stop'));
+      await _settle(tester);
+
+      expect(find.text(otherCostQuestion), findsOneWidget); // still asking
+      expect(marketShown(tester), isNull);
+      expect(find.text('₹300 – ₹600'), findsNothing);
+      // The mic is re-armed for the next question; the recorder is static,
+      // so stop it here rather than leak a live recording into later tests.
+      await tester.runAsync(VoiceCaptureService.cancelRecording);
+      await _drainTimers(tester);
+    }, () => backend.client);
+  });
+
+  testWidgets('a new photo (new product) clears the shown बाज़ार दाम again', (tester) async {
+    final backend = _FakeBackend()
+      ..transcripts.addAll(['यह नीला मिट्टी का कटोरा है', 'तीन सौ रुपये'])
+      ..catalogResponses.addAll([_firstTurn(), _pricingComplete()]);
+    await http.runWithClient(() async {
+      await _pumpScreen(tester);
+      await _takePhoto(tester);
+      await _speak(tester);
+      await tester.tap(find.text('Listening... tap to stop'));
+      await _settle(tester);
+      expect(marketShown(tester), '₹300 – ₹600'); // conversation complete
+      expect(find.text('₹750'), findsOneWidget); // आपकी लागत filled too
+
+      // The artisan starts a new product: a new photo via the photo area.
+      final changePhoto = find.byKey(const Key('upload-change-photo'));
+      await tester.ensureVisible(changePhoto);
+      await tester.pump();
+      await tester.tap(changePhoto);
+      await tester.pump();
+      await _settle(tester);
+      expect(marketShown(tester), isNull);
+      expect(find.text('₹300 – ₹600'), findsNothing);
+      expect(find.text('₹750'), findsNothing); // the cost box cleared with it
       await _drainTimers(tester);
     }, () => backend.client);
   });
