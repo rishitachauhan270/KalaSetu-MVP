@@ -550,7 +550,7 @@ void main() {
         expect(_dashboard, findsOneWidget);
         expect(find.text('मेरी कार्यशाला'), findsOneWidget);
 
-        await _tap(tester, find.text('प्रोफ़ाइल'));
+        await _tap(tester, find.byKey(const Key('dashboard-profile-avatar'))); // header avatar opens the profile sheet
         await tester.pump(const Duration(seconds: 1));
         await _tap(tester, find.text('लॉग आउट'));
         await tester.pump(const Duration(seconds: 1));

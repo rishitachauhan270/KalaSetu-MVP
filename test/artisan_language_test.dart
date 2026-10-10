@@ -166,7 +166,7 @@ void main() {
         await pumpWithHindi(tester, const MaterialApp(home: ArtisanDashboardScreen()));
         expect(find.text('मेरी कार्यशाला'), findsOneWidget);
         expect(find.text('नया उत्पाद जोड़ें'), findsOneWidget);
-        expect(find.text('डैशबोर्ड'), findsOneWidget);
+        expect(find.text('डैशबोर्ड'), findsNothing); // no bottom navigation bar
         expect(find.text('My Workshop'), findsNothing);
       }, _emptyBackend);
     });

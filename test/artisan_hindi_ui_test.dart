@@ -186,10 +186,12 @@ void main() {
         }
         // Collapsed bar + the rolled-up section header.
         expect(find.text('हाल के ऑर्डर'), findsWidgets);
+        // No bottom navigation bar on मेरी कार्यशाला any more.
         for (final label in ['डैशबोर्ड', 'उत्पाद', 'जोड़ें', 'प्रोफ़ाइल']) {
-          expect(find.text(label), findsOneWidget, reason: label); // bottom navigation
+          expect(find.text(label), findsNothing, reason: label);
         }
-        expect(find.text('ऑर्डर'), findsNWidgets(2)); // metric + navigation
+        expect(find.byType(CustomBottomNavBar), findsNothing);
+        expect(find.text('ऑर्डर'), findsOneWidget); // the metric card only
         expect(find.text('पहुँच गया'), findsOneWidget); // status badge
         expect(find.text('कलासाथी AI'), findsOneWidget); // floating button
         // Order data stays as the backend sent it.
@@ -201,7 +203,7 @@ void main() {
         await appState.setArtisanLanguage(ArtisanLanguage.en);
         await tester.pump();
         expect(find.text('My Workshop'), findsOneWidget);
-        expect(find.text('Dashboard'), findsOneWidget);
+        expect(find.text('Dashboard'), findsNothing); // no bottom navigation bar
         expect(find.text('मेरी कार्यशाला'), findsNothing);
         await _drainTimers(tester);
       }, _backend);
@@ -211,7 +213,8 @@ void main() {
       await http.runWithClient(() async {
         await _pump(tester, _appState(ArtisanLanguage.hi), const ArtisanDashboardScreen());
 
-        await tester.tap(find.text('प्रोफ़ाइल'));
+        // The header avatar opens the profile sheet (no bottom bar any more).
+        await tester.tap(find.byKey(const Key('dashboard-profile-avatar')));
         await _wait(tester);
         for (final label in ['कारीगर की कार्यशाला', 'प्रोफ़ाइल फ़ोटो बदलें', 'ग्राहक बाज़ार खोलें', 'लॉग आउट']) {
           expect(find.text(label), findsOneWidget, reason: label);

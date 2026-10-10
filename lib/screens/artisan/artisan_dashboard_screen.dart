@@ -11,7 +11,6 @@ import '../../theme/app_theme.dart';
 import '../../providers/app_state.dart';
 import '../../widgets/decorative_background.dart';
 import '../../widgets/status_badge.dart';
-import '../../widgets/custom_navbar.dart';
 import '../../widgets/craft_floating_buttons.dart';
 import '../../widgets/narration_highlight.dart';
 import '../../widgets/narration_roll_panel.dart';
@@ -29,7 +28,6 @@ class ArtisanDashboardScreen extends StatefulWidget {
 }
 
 class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
-  int _navIndex = 0;
   Map<String, dynamic>? _liveStats;
 
   @override
@@ -45,20 +43,6 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
       setState(() {
         _liveStats = stats;
       });
-    }
-  }
-
-  void _onNavTap(int index) {
-    setState(() => _navIndex = index);
-
-    if (index == 2) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => const AiProductUploadScreen(),
-        ),
-      );
-    } else if (index == 4) {
-      _showSwitchRoleDialog();
     }
   }
 
@@ -277,6 +261,7 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
                     MainAxisAlignment.spaceBetween,
                 children: [
                   GestureDetector(
+                    key: const Key('dashboard-profile-avatar'),
                     onTap: _showSwitchRoleDialog,
                     child: Container(
                       width: 38,
@@ -736,13 +721,6 @@ class _ArtisanDashboardScreenState extends State<ArtisanDashboardScreen> {
             ),
           ],
         ),
-      ),
-      bottomNavigationBar:
-          CustomBottomNavBar(
-        currentIndex: _navIndex,
-        onTap: _onNavTap,
-        isArtisan: true,
-        strings: s,
       ),
     );
   }
